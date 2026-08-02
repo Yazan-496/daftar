@@ -13,9 +13,15 @@
 # real and linked paths to different lock files and deadlocks against itself
 # with "Timeout waiting to lock build logic queue".
 #
-# If a build ever fails inside a package build hook with a truncated path like
-# 'C:\Users\Yazan' -- that is the space in the profile path breaking an
-# unquoted native-assets hook. Fix it once with:  setx PUB_CACHE C:\pubcache
+# If a build ever fails with a truncated path like 'C:\Users\Yazan' is not
+# recognized -- a space in some path reached cmd.exe unquoted. Dart's
+# Process.run(runInShell: true) escapes arguments but not the executable, and
+# the native-assets hook runner spawns the Dart SDK binary that way. Two paths
+# feed it, and both must be space-free:
+#   PUB_CACHE     -- fix once with:  setx PUB_CACHE C:\pubcache
+#   FLUTTER_ROOT  -- why this script calls flutter through C:\flutter (a
+#                    symlink to C:\Users\Yazan Ad\develop\flutter) instead of
+#                    whichever flutter.bat happens to be on PATH.
 
 param(
     [switch]$Release,
@@ -25,6 +31,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $adb = 'C:\Android\platform-tools\adb.exe'
+$flutter = 'C:\flutter\bin\flutter.bat'
+
+if (-not (Test-Path $flutter)) {
+    Write-Host "$flutter is missing." -ForegroundColor Red
+    Write-Host 'Recreate the space-free link (elevated shell):'
+    Write-Host '  New-Item -ItemType SymbolicLink -Path C:\flutter -Target "C:\Users\Yazan Ad\develop\flutter"'
+    exit 1
+}
 
 # A Gradle daemon that outlives an interrupted build keeps holding the project
 # lock, and the next build fails after ~80s rather than waiting it out.
@@ -49,5 +63,11 @@ if (-not (& $adb devices | Select-String "$Device\s+device")) {
 
 Set-Location $PSScriptRoot
 $mode = if ($Release) { '--release' } else { '--debug' }
-Write-Host "Running on $Device ($mode)" -ForegroundColor Green
-flutter run -d $Device $mode
+
+# Ten free entries while developing, so the free/full boundary can be reached in
+# a minute instead of an afternoon. Release builds get the real number from the
+# default in lib/core/licence.dart -- this override never reaches a customer.
+$limit = '--dart-define=FREE_ENTRIES=10'
+
+Write-Host "Running on $Device ($mode, free limit 10)" -ForegroundColor Green
+& $flutter run -d $Device $mode $limit

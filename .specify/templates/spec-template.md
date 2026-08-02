@@ -5,7 +5,7 @@
 **Status**: Draft  
 <!-- Status lifecycle (constitution VI–VIII): Draft → Specified → Planned → Approved → Implemented → Verified -->
 **Risk**: standard  
-<!-- standard | high. high = touches src/core/auth/**, server actions, cookie/token handling, KYC, payment-request, or any irreversible / wide-blast-radius change. A `high` feature MUST pass /speckit.gate (APPROVED) before /speckit.implement. -->
+<!-- standard | high. high = touches src/core/auth/**, server actions, cookie/token handling, KYC, payment-request, or any irreversible / wide-blast-radius change. A `high` feature MUST pass /approve (APPROVED) before /implement. -->
 **Input**: User description: "$ARGUMENTS"
 
 ## User Scenarios & Testing *(mandatory)*

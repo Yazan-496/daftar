@@ -1,0 +1,16 @@
+name: daftar_licence
+description: Issues activation keys for دفتر الحسابات. Developer machine only.
+publish_to: 'none'
+version: 1.0.0
+
+environment:
+  sdk: ^3.5.0
+
+# Deliberately its own package, with no dependency on Flutter or on the app.
+#
+# Run from inside the app package, `dart run` builds native assets for every
+# transitive dependency -- including objective_c, whose build hook dies on this
+# machine because the profile path contains a space (see CLAUDE.md). This tool
+# needs one pure-Dart library and nothing else, so it sidesteps all of it.
+dependencies:
+  cryptography: ^2.7.0

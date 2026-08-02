@@ -34,7 +34,71 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
-
+  drift: ^2.34.3
+  sqlite3_flutter_libs: ^0.6.0+eol
+  path: ^1.9.1
+  flutter_riverpod: ^2.6.1
+  uuid: ^4.6.0
+  intl: 0.20.2
+  flutter_localizations:
+    sdk: flutter
+  path_provider: ^2.1.6
+  http: ^1.6.0
+  # Opens WhatsApp to share an account summary.
+  url_launcher: ^6.3.1
+  # Attaching a photo of a receipt to an entry. Gallery only, deliberately:
+  # Android's photo picker needs no runtime permission and no manifest change,
+  # where a camera source would need both.
+  # Backup archives. Pure Dart: no native code, so it adds nothing to the
+  # Android build that could fail.
+  archive: ^4.0.7
+  # There is deliberately no file picker. Backups live in one known folder and
+  # the app lists it itself, which is fewer taps, needs no plugin, and cannot
+  # hang waiting on a system dialog that never opens. A backup from elsewhere is
+  # copied into that folder with any file manager and then appears in the list.
+  #
+  # Sending a backup somewhere it will survive the phone: WhatsApp to oneself,
+  # Telegram, Drive, mail. Every user of this app already has at least one of
+  # those, and none of it needs an account, a project or a network permission.
+  # 13.x or later specifically: the 10.x line applies its own Kotlin Gradle
+  # Plugin, which Flutter warns about now and will refuse to build later.
+  share_plus: ^13.3.0
+  # Writing into the shared Documents folder. Android 11 and later put that
+  # behind "all files access", which the user grants once from a settings
+  # screen; below 11 it is the ordinary storage permission.
+  permission_handler: ^11.3.1
+  # Backing up to Drive. Three packages for one feature: the sign-in, the Drive
+  # API itself, and the adapter that turns the first into an HTTP client the
+  # second accepts.
+  #
+  # The scope requested is `drive.file` alone -- per-file access to what this
+  # app created, and nothing else in the user's Drive. It is also the only Drive
+  # scope Google classes as non-sensitive, so it needs no verification and no
+  # annual third-party security audit. The app is registered by package name and
+  # signing fingerprint, so there is no client id or secret in this repository.
+  google_sign_in: ^7.2.0
+  googleapis: ^14.0.0
+  extension_google_sign_in_as_googleapis_auth: ^3.0.0
+  # Named directly for `AuthClient`, which the upload path holds so it can close
+  # the socket afterwards rather than leaving one open per backup.
+  googleapis_auth: ^2.3.3
+  # Ed25519, for verifying activation keys. Pure Dart -- no native code, so it
+  # cannot break the Android build.
+  #
+  # Only the *public* key is in this repository and in the shipped APK. The
+  # private key never leaves the developer's machine, which is what makes a
+  # decompiled APK useless for forging licences: everything the attacker can
+  # read is everything anyone can read.
+  cryptography: ^2.7.0
+  image_picker: ^1.1.2
+  # Named directly, not left as a transitive dependency, so the Android photo
+  # picker can be switched on -- see `main.dart`. Without it the gallery source
+  # falls back to a document intent, which offers the Files app and every kind
+  # of file in it.
+  image_picker_android: ^0.8.12
+  # For `ImagePickerPlatform.instance`, which is how the Android implementation
+  # above is reached without a platform check.
+  image_picker_platform_interface: ^2.11.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -45,6 +109,8 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  drift_dev: ^2.34.5
+  build_runner: ^2.15.1
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -57,8 +123,20 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # assets/fonts/NotoNaskhArabic.ttf is already downloaded (OFL licensed) and
-  # will be wired up when a feature needs custom Arabic text rendering.
+  # Bundled so Arabic renders identically on every device. Low-end Android
+  # builds ship poor Arabic fallback fonts, and this app's entire audience
+  # reads Arabic. OFL licensed; see assets/fonts/OFL.txt.
+  fonts:
+    - family: NotoNaskhArabic
+      fonts:
+        - asset: assets/fonts/NotoNaskhArabic.ttf
+    # Latin text and every figure in the app. Quicksand carries no Arabic
+    # glyphs at all, so Arabic falls through to NotoNaskhArabic -- see
+    # AppTheme.fontFamilyFallback. A variable font: weights are selected with
+    # FontVariation, not by shipping one file per weight.
+    - family: Quicksand
+      fonts:
+        - asset: assets/fonts/Quicksand.ttf
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      Shown under the launcher icon. Android gives this roughly two short lines
-      before it ellipsises, so the full store title
-      "دفتر الحسابات بالليرة السورية الجديد" does not fit here; the Play Store
-      listing carries the long form instead.
+      Shown under the launcher icon, where Android allows roughly two short
+      lines. The longer form "دفتر الحسابات بالليرة الجديدة" is used inside the
+      app and on the store listing, which both have room for it.
     -->
-    <string name="app_name">دفتر الليرة الجديدة</string>
+    <string name="app_name">دفتر الحسابات</string>
 </resources>

@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>إصدار مفاتيح التفعيل — دفتر الحسابات</title>
+<!--
+  Issues activation keys for دفتر الحسابات.
+
+  Open this file directly from disk (double-click). It talks to nothing: no
+  server, no network request, no analytics. Everything happens in the page.
+
+  The signing key is NOT in this file. It is loaded from
+  C:\keys\daftar_licence_private.key each time and kept only in memory, so this
+  file can sit in the repository without being worth anything to anyone who
+  copies it. Never paste the private key into the file itself.
+
+  Signing uses WebCrypto's Ed25519, which produces byte-for-byte the same keys
+  as tools/licence/bin/issue.dart -- either can issue, and each can check the
+  other's output.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fafafa;
+    --panel: #ffffff;
+    --line: #d5d5d5;
+    --ink: #14171a;
+    --muted: #6b7280;
+    --accent: #0e7a52;
+    --accent-ink: #ffffff;
+    --bad: #b3261e;
+    --good: #0e7a52;
+    --radius: 16px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101312;
+      --panel: #181c1b;
+      --line: #2c3331;
+      --ink: #e8eae9;
+      --muted: #9aa3a0;
+      --accent: #00e5a0;
+      --accent-ink: #04140f;
+      --bad: #ff8a80;
+      --good: #7cf3ce;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #101312; --panel: #181c1b; --line: #2c3331; --ink: #e8eae9;
+    --muted: #9aa3a0; --accent: #00e5a0; --accent-ink: #04140f;
+    --bad: #ff8a80; --good: #7cf3ce;
+  }
+  :root[data-theme="light"] {
+    --bg: #fafafa; --panel: #ffffff; --line: #d5d5d5; --ink: #14171a;
+    --muted: #6b7280; --accent: #0e7a52; --accent-ink: #ffffff;
+    --bad: #b3261e; --good: #0e7a52;
+  }
+
+  body {
+    margin: 0;
+    padding: 24px 16px 64px;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.6 system-ui, "Segoe UI", Tahoma, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: 13px; }
+
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px;
+    margin-bottom: 16px;
+  }
+  h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+  .step {
+    background: var(--accent); color: var(--accent-ink);
+    width: 22px; height: 22px; border-radius: 50%;
+    display: inline-grid; place-items: center;
+    font-size: 12px; font-weight: 700; flex: none;
+  }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  input[type="text"], textarea {
+    width: 100%; box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: var(--bg); color: var(--ink);
+    font: 13px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+    direction: ltr; text-align: left;
+  }
+  input.rtl { direction: rtl; text-align: right; font-family: inherit; font-size: 14px; }
+  textarea { min-height: 76px; resize: vertical; word-break: break-all; }
+  button {
+    padding: 10px 18px; border-radius: 999px; border: 1px solid transparent;
+    background: var(--accent); color: var(--accent-ink);
+    font: 600 14px/1 system-ui, sans-serif; cursor: pointer;
+  }
+  button.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .note { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  .bad { color: var(--bad); }
+  .good { color: var(--good); }
+  .status { font-size: 13px; margin-top: 10px; font-weight: 600; }
+  .out { margin-top: 12px; display: none; }
+  .out.show { display: block; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  td.mono { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; direction: ltr; text-align: left; word-break: break-all; }
+  .scroll { overflow-x: auto; }
+  .empty { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>إصدار مفاتيح التفعيل</h1>
+  <p class="sub">
+    يعمل بلا إنترنت وبلا خادم. مفتاح التوقيع لا يُحفظ في هذه الصفحة — يُحمَّل من
+    القرص عند كل استخدام ويبقى في الذاكرة فقط.
+  </p>
+
+  <section>
+    <h2><span class="step">١</span> مفتاح التوقيع</h2>
+    <p class="note">
+      اختر الملف <code>C:\keys\daftar_licence_private.key</code>. لا يُرسل إلى أي
+      مكان، ولا يُخزَّن في المتصفح.
+    </p>
+    <div class="row">
+      <input type="file" id="keyFile" accept=".key,.txt">
+    </div>
+    <label for="keyPaste">أو الصق محتواه</label>
+    <input type="text" id="keyPaste" placeholder="base64…" autocomplete="off" spellcheck="false">
+    <div class="status" id="keyStatus">لم يُحمَّل مفتاح التوقيع بعد.</div>
+  </section>
+
+  <section>
+    <h2><span class="step">٢</span> إصدار مفتاح لعميل</h2>
+    <label for="licenceId">رقم الاشتراك (كما أرسله العميل من التطبيق)</label>
+    <input type="text" id="licenceId" placeholder="3f9a1c20-8b4e-4d61-9f22-7ac5e0d31b88" autocomplete="off" spellcheck="false">
+    <label for="note">اسم العميل ورقمه — للسجل فقط</label>
+    <input type="text" id="note" class="rtl" placeholder="أبو أحمد 0999…" autocomplete="off">
+    <div class="row">
+      <button id="issue" disabled>إصدار المفتاح</button>
+    </div>
+
+    <div class="out" id="issueOut">
+      <label for="issuedKey">المفتاح — أرسله للعميل كما هو</label>
+      <textarea id="issuedKey" readonly></textarea>
+      <div class="row">
+        <button class="ghost" data-copy="issuedKey">نسخ المفتاح</button>
+        <button class="ghost" id="copyMessage">نسخ رسالة جاهزة</button>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="step">٣</span> فحص مفتاح</h2>
+    <p class="note">
+      حين يقول عميل إن المفتاح لا يعمل: إذا ظهر «صالح» فالمشكلة في رقم الاشتراك
+      الذي أرسله، وإذا ظهر «غير صالح» فالمفتاح لا يخص هذا الاشتراك.
+    </p>
+    <label for="vId">رقم الاشتراك</label>
+    <input type="text" id="vId" autocomplete="off" spellcheck="false">
+    <label for="vKey">المفتاح</label>
+    <textarea id="vKey" spellcheck="false"></textarea>
+    <div class="row">
+      <button class="ghost" id="verify">فحص</button>
+    </div>
+    <div class="status" id="verifyStatus"></div>
+  </section>
+
+  <section>
+    <h2><span class="step">٤</span> سجل الإصدارات</h2>
+    <p class="note">
+      محفوظ في هذا المتصفح على هذا الجهاز. صدّره بين حين وآخر — مسح بيانات
+      المتصفح يمسحه، والمفاتيح الصادرة تبقى صالحة بعده.
+    </p>
+    <div class="scroll"><div id="log"></div></div>
+    <div class="row">
+      <button class="ghost" id="export">تصدير CSV</button>
+      <button class="ghost" id="clear">مسح السجل</button>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+
+/* The app's public key. Safe here: it verifies signatures and cannot make them.
+   Must match Licence.publicKey in lib/core/licence.dart. */
+const APP_PUBLIC_KEY = "U9K+znX8i6PpN5USyLVbQjColYmlmRfm0gR4mYo4dtY=";
+
+/* Ed25519 private keys arrive as a bare 32-byte seed, which is what
+   package:cryptography writes. WebCrypto wants PKCS#8, so the seed is wrapped
+   in the fixed DER header for an Ed25519 private key. */
+const PKCS8_HEADER = new Uint8Array([
+  0x30,0x2e,0x02,0x01,0x00,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x04,0x22,0x04,0x20,
+]);
+
+const LOG_KEY = "daftar.licences.issued";
+
+let signingKey = null;
+
+const $ = (id) => document.getElementById(id);
+const enc = new TextEncoder();
+
+function bytesFromBase64(text) {
+  const clean = text.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(clean);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function base64FromBytes(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+
+/* Padded base64url, matching Dart's base64Url.encode exactly, so a key issued
+   here is indistinguishable from one issued by the command-line tool. */
+const base64UrlFromBytes = (bytes) =>
+  base64FromBytes(bytes).replace(/\+/g, "-").replace(/\//g, "_");
+
+const normalise = (text) => text.replace(/\s+/g, "");
+
+function setStatus(el, message, kind) {
+  el.textContent = message;
+  el.className = "status" + (kind ? " " + kind : "");
+}
+
+/* ------------------------------------------------------------------ step 1 */
+
+async function loadSigningKey(text) {
+  const status = $("keyStatus");
+  signingKey = null;
+  $("issue").disabled = true;
+
+  const trimmed = normalise(text || "");
+  if (!trimmed) {
+    setStatus(status, "لم يُحمَّل مفتاح التوقيع بعد.");
+    return;
+  }
+
+  if (!crypto?.subtle) {
+    setStatus(status, "هذا المتصفح لا يوفّر WebCrypto. افتح الملف في Chrome.", "bad");
+    return;
+  }
+
+  let seed;
+  try {
+    seed = bytesFromBase64(trimmed);
+  } catch {
+    setStatus(status, "الملف ليس بصيغة base64 صحيحة.", "bad");
+    return;
+  }
+  if (seed.length !== 32) {
+    setStatus(status, `طول المفتاح ${seed.length} بايت بدل 32 — هذا ليس ملف مفتاح التوقيع.`, "bad");
+    return;
+  }
+
+  const pkcs8 = new Uint8Array(PKCS8_HEADER.length + 32);
+  pkcs8.set(PKCS8_HEADER);
+  pkcs8.set(seed, PKCS8_HEADER.length);
+
+  let key;
+  try {
+    key = await crypto.subtle.importKey("pkcs8", pkcs8, { name: "Ed25519" }, true, ["sign"]);
+  } catch {
+    setStatus(status, "هذا المتصفح لا يدعم Ed25519. استخدم Chrome حديثاً، أو الأداة السطرية.", "bad");
+    return;
+  }
+
+  /* Checks the loaded key against the public key inside the app. Without this,
+     signing with the wrong file produces keys that look perfectly valid here
+     and are rejected by every phone. */
+  try {
+    const jwk = await crypto.subtle.exportKey("jwk", key);
+    const derived = base64FromBytes(bytesFromBase64(jwk.x));
+    if (derived !== APP_PUBLIC_KEY) {
+      setStatus(status, "هذا المفتاح لا يطابق النسخة المنشورة من التطبيق — المفاتيح الصادرة عنه لن تعمل.", "bad");
+      return;
+    }
+  } catch {
+    /* Older engines refuse jwk export for Ed25519. Signing still works, so the
+       check is skipped rather than blocking the whole tool. */
+  }
+
+  signingKey = key;
+  $("issue").disabled = false;
+  setStatus(status, "مفتاح التوقيع جاهز ومطابق للتطبيق.", "good");
+}
+
+$("keyFile").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (file) await loadSigningKey(await file.text());
+});
+$("keyPaste").addEventListener("input", (event) => loadSigningKey(event.target.value));
+
+/* ------------------------------------------------------------------ step 2 */
+
+async function sign(licenceId) {
+  const signature = await crypto.subtle.sign(
+    { name: "Ed25519" }, signingKey, enc.encode(licenceId),
+  );
+  return base64UrlFromBytes(new Uint8Array(signature));
+}
+
+$("issue").addEventListener("click", async () => {
+  const licenceId = normalise($("licenceId").value);
+  if (!licenceId) {
+    setStatus($("keyStatus"), "أدخل رقم الاشتراك أولاً.", "bad");
+    return;
+  }
+
+  const key = await sign(licenceId);
+  $("issuedKey").value = key;
+  $("issueOut").classList.add("show");
+
+  appendToLog({
+    at: new Date().toISOString(),
+    id: licenceId,
+    note: $("note").value.trim(),
+  });
+});
+
+$("copyMessage").addEventListener("click", async () => {
+  const message =
+    "مفتاح تفعيل النسخة الكاملة من دفتر الحسابات:\n\n" +
+    $("issuedKey").value +
+    "\n\nافتح التطبيق ← القائمة ← النسخة الكاملة ← الصق المفتاح ← تفعيل.";
+  await navigator.clipboard.writeText(message);
+});
+
+document.querySelectorAll("[data-copy]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    await navigator.clipboard.writeText($(button.dataset.copy).value);
+  });
+});
+
+/* ------------------------------------------------------------------ step 3 */
+
+$("verify").addEventListener("click", async () => {
+  const status = $("verifyStatus");
+  const licenceId = normalise($("vId").value);
+  const key = normalise($("vKey").value);
+  if (!licenceId || !key) {
+    setStatus(status, "أدخل رقم الاشتراك والمفتاح.", "bad");
+    return;
+  }
+
+  try {
+    /* Verified against the app's public key, not the loaded private one, so
+       this answers the question the customer is actually asking: will the
+       phone accept it? */
+    const publicKey = await crypto.subtle.importKey(
+      "raw", bytesFromBase64(APP_PUBLIC_KEY), { name: "Ed25519" }, false, ["verify"],
+    );
+    const valid = await crypto.subtle.verify(
+      { name: "Ed25519" }, publicKey, bytesFromBase64(key), enc.encode(licenceId),
+    );
+    setStatus(
+      status,
+      valid ? "صالح — سيقبله التطبيق على هذا الاشتراك." : "غير صالح لهذا الاشتراك.",
+      valid ? "good" : "bad",
+    );
+  } catch {
+    setStatus(status, "تعذّر قراءة المفتاح — تأكد من نسخه كاملاً.", "bad");
+  }
+});
+
+/* ------------------------------------------------------------------ step 4 */
+
+const readLog = () => {
+  try { return JSON.parse(localStorage.getItem(LOG_KEY) || "[]"); }
+  catch { return []; }
+};
+
+function appendToLog(entry) {
+  const rows = readLog();
+  rows.unshift(entry);
+  localStorage.setItem(LOG_KEY, JSON.stringify(rows));
+  drawLog();
+}
+
+function drawLog() {
+  const rows = readLog();
+  const host = $("log");
+  if (!rows.length) {
+    host.innerHTML = '<p class="empty">لم يصدر أي مفتاح بعد.</p>';
+    return;
+  }
+  const cells = rows.map((row) => `
+    <tr>
+      <td>${new Date(row.at).toLocaleDateString("ar-EG")}</td>
+      <td>${escapeHtml(row.note || "—")}</td>
+      <td class="mono">${escapeHtml(row.id)}</td>
+    </tr>`).join("");
+  host.innerHTML =
+    `<table><thead><tr><th>التاريخ</th><th>العميل</th><th>رقم الاشتراك</th></tr></thead>
+     <tbody>${cells}</tbody></table>`;
+}
+
+const escapeHtml = (text) =>
+  String(text).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+$("export").addEventListener("click", () => {
+  const rows = readLog();
+  const csv = "date,customer,licence_id\n" + rows.map((row) =>
+    [row.at, `"${(row.note || "").replace(/"/g, '""')}"`, row.id].join(",")).join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "daftar-licences.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+});
+
+$("clear").addEventListener("click", () => {
+  if (confirm("مسح سجل الإصدارات من هذا المتصفح؟ المفاتيح الصادرة تبقى صالحة.")) {
+    localStorage.removeItem(LOG_KEY);
+    drawLog();
+  }
+});
+
+drawLog();
+</script>
+</body>
+</html>

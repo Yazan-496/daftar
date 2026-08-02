@@ -35,8 +35,8 @@
 <!-- high = touches src/core/auth/**, server actions, cookie/token handling, KYC,
      payment-request, or any irreversible / wide-blast-radius change. -->
 
-- A `high` tier feature MUST pass `/speckit.gate` (recorded in `gate.md`,
-  decision `APPROVED`) before `/speckit.implement`, and MUST fill the Rollback
+- A `high` tier feature MUST pass `/approve` (recorded in `approval.md`,
+  decision `APPROVED`) before `/implement`, and MUST fill the Rollback
   section below.
 - A `standard` tier feature may skip the gate.
 
