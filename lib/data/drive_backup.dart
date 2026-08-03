@@ -39,13 +39,41 @@ class DriveBackup {
 
   static const _folderMimeType = 'application/vnd.google-apps.folder';
 
+  /// The **Web application** OAuth client id from the same Google Cloud project.
+  ///
+  /// Android needs this, despite the app itself being registered as an Android
+  /// client. Sign-in on Android now goes through Credential Manager, which
+  /// authenticates against a *server* client and hands back a token minted for
+  /// it; the Android client entry only proves the app is who it says it is.
+  /// Without it `authenticate()` fails the moment it is called — no chooser, no
+  /// error on screen, just a sheet that never opens.
+  ///
+  /// Not a secret. Client ids are public by design; the Android client's
+  /// package name and signing fingerprint are what actually gate the request.
+  static const serverClientId = String.fromEnvironment(
+    'GOOGLE_SERVER_CLIENT_ID',
+  );
+
   /// Sign-in must be initialised once per process, before anything else touches
   /// it. Held as the future rather than a flag so two callers racing on startup
   /// wait on one initialisation instead of starting two.
   static Future<void>? _initialization;
 
   static Future<void> _ready() =>
-      _initialization ??= GoogleSignIn.instance.initialize();
+      _initialization ??= GoogleSignIn.instance.initialize(
+        serverClientId: serverClientId.isEmpty ? null : serverClientId,
+      );
+
+  /// Raised instead of letting sign-in fail silently on a build that was never
+  /// given a server client id.
+  static void _requireServerClientId() {
+    if (serverClientId.isNotEmpty) return;
+    throw StateError(
+      'لم يُضبط معرّف عميل الويب لهذه النسخة.\n'
+      'أنشئ OAuth client من نوع Web application في Google Cloud، ثم ابنِ '
+      'بـ --dart-define=GOOGLE_SERVER_CLIENT_ID=...',
+    );
+  }
 
   /// The account already signed in, without prompting for anything.
   ///
@@ -61,6 +89,7 @@ class DriveBackup {
 
   /// Signs in, showing the account chooser. Null if the user backed out.
   Future<GoogleSignInAccount?> signIn() async {
+    _requireServerClientId();
     await _ready();
     try {
       return await GoogleSignIn.instance.authenticate(scopeHint: scopes);

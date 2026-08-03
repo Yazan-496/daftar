@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/backup_service.dart';
 import '../../data/drive_backup.dart';
+import '../../data/install_ping.dart';
 import '../backup_screen.dart';
 
 /// Runs the scheduled backup, and says so when it does.
@@ -63,6 +66,11 @@ class _AutoBackupState extends ConsumerState<AutoBackup>
     if (_running || !mounted) return;
     _running = true;
     try {
+      // Shares this widget's launch-and-resume hook rather than adding a second
+      // lifecycle observer for one fire-and-forget request. It reports nothing
+      // about the ledger and never blocks — see InstallPing.
+      unawaited(ref.read(installPingProvider).sendIfDue());
+
       final result = await ref.read(backupServiceProvider).runIfDue();
 
       // Drive is tried on every check, not only when a backup was just taken:

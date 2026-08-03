@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.12.2
@@ -66,7 +66,7 @@ dependencies:
   # Writing into the shared Documents folder. Android 11 and later put that
   # behind "all files access", which the user grants once from a settings
   # screen; below 11 it is the ordinary storage permission.
-  permission_handler: ^11.3.1
+  permission_handler: ^12.0.0
   # Backing up to Drive. Three packages for one feature: the sign-in, the Drive
   # API itself, and the adapter that turns the first into an HTTP client the
   # second accepts.

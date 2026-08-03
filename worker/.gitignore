@@ -1,0 +1,10 @@
+# Local secrets for `wrangler dev`. The deployed Worker uses `wrangler secret`,
+# which Cloudflare stores encrypted and which never lives in the repository.
+.dev.vars
+
+node_modules/
+.wrangler/
+
+# Built by `npm run build`, which `npm run deploy` runs first. Committing it
+# would mean every deploy shows up as a diff of minified output.
+panel/dist/

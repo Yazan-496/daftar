@@ -22,6 +22,16 @@ class CurrencyIds {
 
   /// The two lira are one family: they are the same money, redenominated.
   static const lira = {newLira, oldLira};
+
+  /// The family a currency belongs to — the set of currencies that share a page
+  /// with it.
+  ///
+  /// The two halves of the ledger are separate books that happen to share a
+  /// name. Anything that acts on one of them takes the family, never the whole
+  /// account: closing the lira side of an account says nothing about its
+  /// dollars, and must not touch them.
+  static Set<String> familyOf(String currencyId) =>
+      lira.contains(currencyId) ? lira : const {usd};
 }
 
 /// Which half of the ledger a person's balance belongs to.
@@ -228,6 +238,7 @@ class PersonSummary {
     this.lastTouched,
     this.pinnedAt,
     this.isClosed = false,
+    this.closedFamilies = const {},
   });
 
   final Person person;
@@ -275,6 +286,17 @@ class PersonSummary {
   /// make it so, which is not the same as an account that simply has nothing
   /// outstanding — and the ledger says which of the two it is looking at.
   final bool isClosed;
+
+  /// Which halves of the ledger are ruled off right now, each named by its
+  /// family's primary currency — [CurrencyIds.newLira] or [CurrencyIds.usd].
+  ///
+  /// Closing is per page. An account can be settled in lira and still running
+  /// in dollars, and the ledger has to be able to say so.
+  final Set<String> closedFamilies;
+
+  /// Whether the half of the account covered by [currencyIds] is ruled off.
+  bool isClosedIn(Set<String> currencyIds) =>
+      closedFamilies.any(currencyIds.contains);
 
   bool get isPinned => pinnedAt != null;
 

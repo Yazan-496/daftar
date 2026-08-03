@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
@@ -205,20 +206,66 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     ..invalidate(driveBackupsProvider);
 
   Future<void> _driveSignIn() => _run(() async {
-    final account = await ref.read(driveBackupProvider).signIn();
-    _driveChanged();
-    // Null means the chooser was dismissed, which needs no announcement.
-    if (account != null) _say('تم الاتصال بـ ${account.email}');
+    try {
+      final account = await ref.read(driveBackupProvider).signIn();
+      _driveChanged();
+      // Null means the chooser was dismissed, which needs no announcement.
+      if (account != null) {
+        // Remembered so the panel can tell that two rows are one person. Only
+        // ever the address the user picked here.
+        await ref.read(ledgerRepositoryProvider).setDriveEmail(account.email);
+        _say('تم الاتصال بـ ${account.email}');
+      }
+    } catch (error) {
+      // Said out loud, with the reason. Sign-in fails for a handful of very
+      // specific reasons — the signing key not registered, Play Services
+      // missing, the OAuth client misconfigured — and every one of them is
+      // invisible from the outside: the sheet simply never opens. A spinner
+      // that stops and says nothing is the worst of them, because it looks
+      // like the app did nothing at all.
+      _say(_driveFailure(error));
+    }
   });
+
+  /// Turns a sign-in failure into something a person can act on.
+  static String _driveFailure(Object error) {
+    if (error is! GoogleSignInException) {
+      return 'تعذر الاتصال بـ Google: $error';
+    }
+
+    return switch (error.code) {
+      GoogleSignInExceptionCode.canceled => 'أُلغي الاتصال',
+      // Nearly always the same thing: this build's signing fingerprint is not
+      // the one registered in the Google Cloud project.
+      GoogleSignInExceptionCode.clientConfigurationError =>
+        'إعدادات Google غير مكتملة لهذه النسخة — تأكد من تسجيل بصمة التوقيع '
+            'ومعرّف الحزمة في Google Cloud.\n(${error.description ?? ''})',
+      GoogleSignInExceptionCode.providerConfigurationError =>
+        'خدمات Google Play غير متوفرة أو قديمة على هذا الجهاز.\n'
+            '(${error.description ?? ''})',
+      GoogleSignInExceptionCode.uiUnavailable =>
+        'تعذر فتح شاشة الدخول على هذا الجهاز.\n(${error.description ?? ''})',
+      _ =>
+        'تعذر الاتصال بـ Google: ${error.code.name}\n'
+            '(${error.description ?? ''})',
+    };
+  }
 
   Future<void> _driveSignOut() => _run(() async {
     await ref.read(driveBackupProvider).signOut();
+    await ref.read(ledgerRepositoryProvider).setDriveEmail(null);
     _driveChanged();
     _say('تم قطع الاتصال بـ Google Drive');
   });
 
   Future<void> _driveUpload() => _run(() async {
-    final result = await ref.read(driveBackupProvider).upload();
+    final DriveResult result;
+    try {
+      result = await ref.read(driveBackupProvider).upload();
+    } catch (error) {
+      _say(_driveFailure(error));
+      return;
+    }
     _driveChanged();
     ref.invalidate(lastBackupProvider);
 
@@ -237,7 +284,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   /// Downloaded to a temporary file first, so restoring from Drive is the same
   /// code as restoring from the folder — one restore path, not two.
   Future<void> _driveRestore(DriveFile item) => _run(() async {
-    final file = await ref.read(driveBackupProvider).download(item);
+    final File? file;
+    try {
+      file = await ref.read(driveBackupProvider).download(item);
+    } catch (error) {
+      _say(_driveFailure(error));
+      return;
+    }
     if (!mounted) return;
     if (file == null) {
       _say('تعذر تنزيل النسخة من Google Drive');

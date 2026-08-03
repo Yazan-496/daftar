@@ -1,0 +1,37 @@
+name = "daftar-panel"
+main = "src/index.js"
+
+# Ed25519 in WebCrypto needs a recent runtime. Older Workers only exposed it as
+# "NODE-ED25519"; the code falls back to that name, but a current date means the
+# standard one is used and the fallback never fires.
+compatibility_date = "2026-01-01"
+
+# The React panel, built by `npm run build` into panel/dist and served straight
+# from the edge. Unknown paths fall back to index.html so the client-side router
+# owns /customers, /releases, /docs and the rest -- a deep link or a refresh has
+# to land on the app, not on a 404.
+[assets]
+directory = "panel/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+# The records. Created with:
+#   npx wrangler d1 create daftar-panel
+# then paste the printed database_id below.
+[[d1_databases]]
+binding = "DB"
+database_name = "daftar-panel"
+database_id = "414a7082-7881-4188-b1f6-398042d3bc4d"
+
+# Secrets are NOT set here -- anything in this file is committed to git, and
+# this repository is public. Never write a value into this file, not even in a
+# comment: a comment is published exactly as loudly as a setting.
+#
+# Set each one once. The command prompts for the value; it is not passed as an
+# argument, so it stays out of your shell history too:
+#   npx wrangler secret put LICENCE_PRIVATE_KEY   # base64 seed, from C:\keys\daftar_licence_private.key
+#   npx wrangler secret put ADMIN_PASSWORD        # what you type to log in
+#   npx wrangler secret put SESSION_SECRET        # any long random string
+#
+# They persist across deploys, which is the whole point: the key is uploaded
+# once and never again.

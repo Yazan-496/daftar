@@ -43,6 +43,17 @@ class Limits {
     'WHATSAPP_NUMBER',
     defaultValue: '963980033496',
   );
+
+  /// What this build calls itself when it reports in. Passed at build time so
+  /// it cannot drift from what was actually shipped:
+  ///
+  /// ```
+  /// flutter build apk --release --dart-define=APP_VERSION=1.2.0
+  /// ```
+  static const appVersion = String.fromEnvironment(
+    'APP_VERSION',
+    defaultValue: 'dev',
+  );
 }
 
 /// Where this copy stands against the free allowance.

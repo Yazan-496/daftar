@@ -157,13 +157,27 @@ class BackupService {
     final cadence = await _repository.backupCadence();
     if (!cadence.isAutomatic) return ScheduledBackup.notDue;
 
+    final attempted = await _repository.lastBackupAttemptAt();
+    final succeeded = await _repository.lastBackupAt();
+
+    // Never on the first launch. A brand-new install has an empty ledger, has
+    // never been asked for file access, and has nothing worth copying — so the
+    // old behaviour was to open the app for the first time and be told at once
+    // that the backup failed. This starts the clock instead: the first
+    // automatic backup falls due a day later, by which point there is something
+    // in the ledger and the user has had a reason to visit the backup screen.
+    if (attempted == null && succeeded == null) {
+      await _repository.setLastBackupAttemptAt(DateTime.now());
+      return ScheduledBackup.notDue;
+    }
+
+    // Nothing recorded yet: a zip of an empty ledger is not worth writing, and
+    // not worth a message about either.
+    if (await _repository.entriesCreated() == 0) return ScheduledBackup.notDue;
+
     // Measured from the last attempt, falling back to the last success for a
-    // ledger that predates this setting — otherwise every existing user gets a
-    // backup the first time they open this build, whether or not one is due.
-    final since =
-        await _repository.lastBackupAttemptAt() ??
-        await _repository.lastBackupAt();
-    if (!cadence.isDue(since)) return ScheduledBackup.notDue;
+    // ledger that predates this setting.
+    if (!cadence.isDue(attempted ?? succeeded)) return ScheduledBackup.notDue;
 
     // Stamped before the work, and whether or not it succeeds. A backup that
     // fails every time — permission withdrawn, storage full — should be retried
@@ -172,7 +186,13 @@ class BackupService {
     await _repository.setLastBackupAttemptAt(DateTime.now());
 
     final file = await saveToDocuments();
-    return file == null ? ScheduledBackup.blocked : ScheduledBackup.saved;
+    if (file != null) return ScheduledBackup.saved;
+
+    // Silent when no backup has ever worked. The app never asks for file access
+    // on its own — that belongs to the backup screen, where the user went on
+    // purpose — so on a phone that has simply never been set up, "تعذّر الحفظ"
+    // is a complaint about something the user was never offered.
+    return succeeded == null ? ScheduledBackup.notDue : ScheduledBackup.blocked;
   }
 
   /// The backups folder, made if it is not there, or null if shared storage is
@@ -311,6 +331,12 @@ class BackupService {
     // not know about. Drift would open it and then fail on the first query.
     if (info.schemaVersion > _db.schemaVersion) return BackupRestore.tooNew;
 
+    // Read before the database is replaced. A restore that brings an older
+    // subscription number back leaves the one this install generated behind as
+    // a row in the panel that will never update again; reporting it once lets
+    // the panel drop it. See SettingKeys.replacedLicenceId.
+    final previousLicenceId = await _repository.licenceId();
+
     final archive = ZipDecoder().decodeBytes(await file.readAsBytes());
     final documents = await getApplicationDocumentsDirectory();
 
@@ -353,7 +379,17 @@ class BackupService {
     // next read builds a fresh AppDatabase, which opens the file that has just
     // arrived and migrates it if it is older than this build; every provider
     // watching it recomputes on its own.
-    if (replaced) _ref.invalidate(databaseProvider);
+    if (replaced) {
+      _ref.invalidate(databaseProvider);
+
+      // Written into the *restored* database — the old one is gone. Only when
+      // the number actually changed: restoring one's own backup onto the same
+      // install is the ordinary case and leaves nothing behind to clean up.
+      final restoredLicenceId = await _repository.licenceId();
+      if (restoredLicenceId != previousLicenceId) {
+        await _repository.setReplacedLicenceId(previousLicenceId);
+      }
+    }
 
     return BackupRestore.done;
   }

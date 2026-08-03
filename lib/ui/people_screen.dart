@@ -139,7 +139,10 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen>
           // page looking unpinned however it was stored.
           lastTouched: summary.lastTouched,
           pinnedAt: summary.pinnedAt,
-          isClosed: summary.isClosed,
+          closedFamilies: summary.closedFamilies,
+          // Scoped to this page. An account settled in lira may still be
+          // running in dollars, and the dollar page must not draw it as closed.
+          isClosed: summary.isClosedIn(ids),
         ),
       );
     }
@@ -393,7 +396,9 @@ Future<void> _deletePerson(
     currencyIds: tab.currencyIds,
   );
   final elsewhere = total - onPage;
-  final whole = elsewhere == 0 || await repo.isClosed(person);
+  final whole =
+      elsewhere == 0 ||
+      await repo.isClosed(person, currencyIds: tab.currencyIds);
 
   if (!context.mounted) return;
   final confirmed = await confirmDelete(
@@ -509,24 +514,25 @@ Future<void> _redenominate(
     );
 }
 
-/// Rules an account off from the ledger row itself.
+/// Rules one half of an account off, from the ledger row itself.
 ///
-/// One way only. The dialog is the last point at which this can be stopped,
-/// which is why it says so rather than describing what will happen and leaving
-/// the finality to be discovered afterwards.
+/// This page's currencies only — the other half is left running on its own
+/// page, and the dialog says so.
 Future<void> _closeAccount(
   BuildContext context,
   WidgetRef ref,
   PersonSummary summary,
+  LedgerTab tab,
 ) async {
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialog) => AlertDialog(
-      title: const Text('إغلاق الحساب'),
+      title: Text('إغلاق حساب ${tab.label}'),
       content: Text(
-        'سيُضاف سجل تسوية يجعل رصيد ${summary.person.name} صفراً في كل عملة. '
-        'لا يُحذف أي سجل، لكن الإغلاق نهائي: لا يمكن التراجع عنه، ولا نقل أي '
-        'سجل من الحساب بعده.',
+        'سيُضاف سجل تسوية يجعل رصيد ${summary.person.name} بـ${tab.label} '
+        'صفراً. حساب ${tab.other.label} لا يتغيّر.\n\n'
+        'لا يُحذف أي سجل، ولا تُعدَّل السجلات السابقة بعد الإغلاق. إضافة سجل '
+        'جديد تعيد فتح هذا الحساب.',
       ),
       actions: [
         TextButton(
@@ -542,13 +548,17 @@ Future<void> _closeAccount(
   );
   if (!(confirmed ?? false)) return;
 
-  await ref.read(ledgerRepositoryProvider).closeAccount(summary.person.id);
+  // This page's currencies only. Closing from the lira page settles the lira
+  // and leaves the dollar side running on its own page.
+  await ref
+      .read(ledgerRepositoryProvider)
+      .closeAccount(summary.person.id, currencyIds: tab.currencyIds);
   refreshLedger(ref);
 
   if (!context.mounted) return;
   ScaffoldMessenger.of(context)
     ..clearSnackBars()
-    ..showSnackBar(const SnackBar(content: Text('تم إغلاق الحساب')));
+    ..showSnackBar(SnackBar(content: Text('تم إغلاق حساب ${tab.label}')));
 }
 
 /// Reloads the ledger after any write, so balances and totals update at once.
@@ -920,7 +930,7 @@ class _PeopleList extends ConsumerWidget {
         // Records a movement without leaving the ledger.
         onDelete: () => _deletePerson(context, ref, people[i], tab),
         onShare: () => shareAccount(context, ref, people[i]),
-        onCloseAccount: () => _closeAccount(context, ref, people[i]),
+        onCloseAccount: () => _closeAccount(context, ref, people[i], tab),
         onRedenominate: () => _redenominate(context, ref, people[i]),
         onRestore: () => _redenominate(context, ref, people[i], restore: true),
         onPin: () async {

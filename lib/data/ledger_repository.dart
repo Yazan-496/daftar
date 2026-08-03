@@ -126,19 +126,52 @@ class LedgerRepository {
       ..where(_db.entries.deletedAt.isNull())
       ..groupBy([_db.entries.personId, _db.entries.currencyId]);
 
-    // Who has been ruled off. A separate, tiny query rather than another column
-    // on the aggregate: closing rows are rare, and folding them into the group
-    // above would mean a CASE expression on every row in the ledger to answer a
-    // question about a handful of them.
-    final closedQuery = _db.selectOnly(_db.entries, distinct: true)
-      ..addColumns([_db.entries.personId])
-      ..where(
-        _db.entries.deletedAt.isNull() & _db.entries.isClosing.equals(true),
-      );
-    final closed = {
-      for (final row in await closedQuery.get())
-        row.read(_db.entries.personId)!,
-    };
+    // Which halves have been ruled off, and whether the line still stands.
+    //
+    // Per person *and per family*: an account settled in lira may still be
+    // running in dollars, and one page's closure says nothing about the other.
+    // Two small grouped queries rather than more columns on the aggregate
+    // above — closing rows are rare, and folding this in would mean a CASE
+    // expression over every row in the ledger to answer a question about a
+    // handful of them.
+    Future<Map<String, DateTime>> newestPerFamily({
+      required bool closing,
+    }) async {
+      final newest = _db.entries.createdAt.max();
+      final query = _db.selectOnly(_db.entries)
+        ..addColumns([_db.entries.personId, _db.entries.currencyId, newest])
+        ..where(
+          _db.entries.deletedAt.isNull() &
+              _db.entries.isClosing.equals(closing),
+        )
+        ..groupBy([_db.entries.personId, _db.entries.currencyId]);
+
+      final folded = <String, DateTime>{};
+      for (final row in await query.get()) {
+        final at = row.read(newest);
+        if (at == null) continue;
+        final family = CurrencyIds.familyOf(
+          row.read(_db.entries.currencyId)!,
+        ).first;
+        final key = '${row.read(_db.entries.personId)!}|$family';
+        final existing = folded[key];
+        if (existing == null || at.isAfter(existing)) folded[key] = at;
+      }
+      return folded;
+    }
+
+    final closures = await newestPerFamily(closing: true);
+    final movements = await newestPerFamily(closing: false);
+
+    // A half is closed while nothing has been written in it since its newest
+    // closing row.
+    final closedFamiliesByPerson = <String, Set<String>>{};
+    closures.forEach((key, closedAt) {
+      final since = movements[key];
+      if (since != null && since.isAfter(closedAt)) return;
+      final parts = key.split('|');
+      (closedFamiliesByPerson[parts[0]] ??= {}).add(parts[1]);
+    });
 
     /// Counts one narrow set of rows per person, for the redenomination menu.
     ///
@@ -235,7 +268,10 @@ class LedgerRepository {
         lastActivity: lastByPerson[row.id],
         lastTouched: touchedAt,
         pinnedAt: row.pinnedAt,
-        isClosed: closed.contains(row.id),
+        closedFamilies: closedFamiliesByPerson[row.id] ?? const {},
+        // Whole-account convenience, true only when both halves are settled.
+        // The ledger scopes this to the page it is drawing — see _forTab.
+        isClosed: (closedFamiliesByPerson[row.id] ?? const {}).isNotEmpty,
       );
     }).toList();
 
@@ -552,7 +588,7 @@ class LedgerRepository {
     // written for the balance that stood at that moment; alter any figure
     // behind it and the account reads as closed at a figure it never reached.
     // Rows written after the closure are ordinary and stay editable.
-    if (_toEntry(stored).isSettledBy(await lastClosedAt(stored.personId))) {
+    if (_toEntry(stored).isSettledBy(await _closureGoverning(stored))) {
       return const Result.failed(ValidationError.accountClosed);
     }
     await (_db.update(_db.entries)..where((e) => e.id.equals(entry.id))).write(
@@ -586,7 +622,12 @@ class LedgerRepository {
     // says those currencies were brought to zero, and carrying an amount out of
     // one of them into another would make that false while the account still
     // claimed otherwise. Rows written after the line move freely.
-    if (entry.isSettledBy(await lastClosedAt(entry.personId))) {
+    if (entry.isSettledBy(
+      await lastClosedAt(
+        entry.personId,
+        currencyIds: CurrencyIds.familyOf(entry.currencyId),
+      ),
+    )) {
       return const Result.failed(ValidationError.accountClosed);
     }
     if (from.id == to.id) return Result.ok(entry.amountMinor);
@@ -639,7 +680,7 @@ class LedgerRepository {
     if (row.isClosing) {
       return const Result.failed(ValidationError.closingRowLocked);
     }
-    if (await isClosed(row.personId)) {
+    if (_toEntry(row).isSettledBy(await _closureGoverning(row))) {
       return const Result.failed(ValidationError.accountClosed);
     }
 
@@ -687,7 +728,9 @@ class LedgerRepository {
   ///
   /// Returns how many rows changed.
   Future<int> redenominateToNewLira(String personId) async {
-    if (await isClosed(personId)) return 0;
+    // Lira only, on both sides of the question: it rewrites lira rows, so a
+    // closed *dollar* side is none of its business.
+    if (await isClosed(personId, currencyIds: CurrencyIds.lira)) return 0;
 
     final entries = await listEntries(personId);
     var changed = 0;
@@ -705,7 +748,7 @@ class LedgerRepository {
   /// lira was never old, and turning it into an old-lira figure would be an
   /// invention rather than a restoration.
   Future<int> restoreRedenominated(String personId) async {
-    if (await isClosed(personId)) return 0;
+    if (await isClosed(personId, currencyIds: CurrencyIds.lira)) return 0;
 
     final entries = await listEntries(personId);
     var changed = 0;
@@ -748,27 +791,40 @@ class LedgerRepository {
     return rows.map(_toEntry).toList();
   }
 
-  /// When the account was last ruled off, or null if it never has been.
+  /// When one half of an account was last ruled off, or null if it never was.
   ///
   /// The line everything else is measured against: rows written before it are
   /// settled, rows written after it are live. See [Entry.isSettledBy].
-  Future<DateTime?> lastClosedAt(String personId) async {
-    final rows = await closingEntries(personId);
+  ///
+  /// [currencyIds] scopes it to one family. Closing the lira side of an account
+  /// draws a line under the lira and says nothing whatever about the dollars —
+  /// the two halves are separate books that happen to share a name.
+  Future<DateTime?> lastClosedAt(
+    String personId, {
+    required Set<String> currencyIds,
+  }) async {
+    final rows = (await closingEntries(
+      personId,
+    )).where((e) => currencyIds.contains(e.currencyId));
     if (rows.isEmpty) return null;
     return rows.map((e) => e.createdAt).reduce((a, b) => a.isAfter(b) ? a : b);
   }
 
-  /// Whether the account stands closed *now*.
+  /// Whether this half of the account stands closed *now*.
   ///
-  /// Closing is no longer permanent. Recording a movement reopens the account
-  /// and the closing row stays exactly where it was drawn, so an account counts
-  /// as closed only while nothing has been written since its newest closure.
-  /// That keeps "closed" meaning what a shopkeeper means by it — settled, done
-  /// with, nothing outstanding — rather than a state the app refuses to leave.
-  Future<bool> isClosed(String personId) async {
-    final closedAt = await lastClosedAt(personId);
+  /// Closing is not permanent. Recording a movement reopens that half and the
+  /// closing row stays exactly where it was drawn, so a half counts as closed
+  /// only while nothing has been written in it since its newest closure. That
+  /// keeps "closed" meaning what a shopkeeper means by it — settled, done with,
+  /// nothing outstanding — rather than a state the app refuses to leave.
+  Future<bool> isClosed(
+    String personId, {
+    required Set<String> currencyIds,
+  }) async {
+    final closedAt = await lastClosedAt(personId, currencyIds: currencyIds);
     if (closedAt == null) return false;
 
+    final ids = currencyIds.toList();
     final after =
         await (_db.select(_db.entries)
               ..where(
@@ -776,12 +832,20 @@ class LedgerRepository {
                     e.personId.equals(personId) &
                     e.deletedAt.isNull() &
                     e.isClosing.equals(false) &
+                    e.currencyId.isIn(ids) &
                     e.createdAt.isBiggerThanValue(closedAt),
               )
               ..limit(1))
             .getSingleOrNull();
     return after == null;
   }
+
+  /// The closure that governs one entry: the one drawn in its own currency
+  /// family, and never the one drawn in the other half of the account.
+  Future<DateTime?> _closureGoverning(EntryRow row) => lastClosedAt(
+    row.personId,
+    currencyIds: CurrencyIds.familyOf(row.currencyId),
+  );
 
   /// Rules the account off: writes the row, or rows, that bring every currency
   /// on it to zero.
@@ -793,27 +857,40 @@ class LedgerRepository {
   /// account can be closed, reopened and closed again, each closure settling
   /// only what came after the last one.
   ///
-  /// One row per currency the person holds a balance in, each carrying the
-  /// amount that settles that currency and pointing the opposite way. لك and
-  /// عليك are never netted across currencies to produce a single figure
-  /// (Principle III) — three currencies in the red get three closing rows.
+  /// **Scoped to one half of the ledger.** Closing from the lira page settles
+  /// the lira and leaves the dollars exactly as they were, still running, still
+  /// on their own page. The two halves are separate books that happen to share
+  /// a name, and an action taken on a page the dollars were never shown on must
+  /// not touch them.
   ///
-  /// An account already at zero still gets one marker row, because "closed"
-  /// and "happens to be settled" are different states and the ledger has to be
-  /// able to tell them apart.
+  /// One row per currency in [currencyIds] the person holds a balance in, each
+  /// carrying the amount that settles that currency and pointing the opposite
+  /// way. لك and عليك are never netted across currencies to produce a single
+  /// figure (Principle III) — old and new lira in the red get one closing row
+  /// each.
+  ///
+  /// A half already at zero still gets one marker row, because "closed" and
+  /// "happens to be settled" are different states and the ledger has to be able
+  /// to tell them apart.
   ///
   /// Nothing is erased. The history stays exactly as it was and the closure is
   /// one more row on top of it, which is why reopening is possible at all.
-  Future<Result<void>> closeAccount(String personId) async {
+  Future<Result<void>> closeAccount(
+    String personId, {
+    required Set<String> currencyIds,
+  }) async {
     // Already closed and nothing written since — there is nothing to settle.
-    if (await isClosed(personId)) return const Result.ok(null);
+    if (await isClosed(personId, currencyIds: currencyIds)) {
+      return const Result.ok(null);
+    }
 
-    // Every row, closing rows included. Earlier closures already zeroed what
-    // came before them, so summing the lot leaves exactly what has accumulated
-    // since the last line — which is what this closure has to settle.
+    // This half's rows, closing rows included. Earlier closures already zeroed
+    // what came before them, so summing the lot leaves exactly what has
+    // accumulated since the last line — which is what this closure settles.
     final entries = await listEntries(personId);
     final byCurrency = <String, int>{};
     for (final entry in entries) {
+      if (!currencyIds.contains(entry.currencyId)) continue;
       byCurrency.update(
         entry.currencyId,
         (total) => total + entry.signedMinor,
@@ -823,8 +900,13 @@ class LedgerRepository {
     byCurrency.removeWhere((_, total) => total == 0);
 
     final today = normalizeDate(DateTime.now());
+    // The marker belongs to the half being closed, not to the app's default
+    // currency — a marker in new lira would close the lira page instead of the
+    // dollar one the user was looking at.
     final markerCurrency = byCurrency.isEmpty
-        ? (await defaultCurrency()).id
+        ? (currencyIds.contains(CurrencyIds.newLira)
+              ? CurrencyIds.newLira
+              : currencyIds.first)
         : null;
 
     await _db.batch((b) {
@@ -884,7 +966,7 @@ class LedgerRepository {
               ..limit(1))
             .getSingleOrNull();
     if (row == null) return null;
-    if (_toEntry(row).isSettledBy(await lastClosedAt(row.personId))) {
+    if (_toEntry(row).isSettledBy(await _closureGoverning(row))) {
       return null;
     }
 
@@ -919,15 +1001,18 @@ class LedgerRepository {
       _db.entries,
     )..where((e) => e.id.isIn(ids) & e.deletedAt.isNull())).get();
 
-    // Where each account's line was drawn, looked up once per person rather
-    // than once per row.
+    // Where the line was drawn, per account *and per half* — a lira row is not
+    // settled by a closure drawn on the dollar page. Looked up once per pair
+    // rather than once per row.
     final closedAt = <String, DateTime?>{};
     final deletable = <String>[];
     for (final row in rows) {
-      if (!closedAt.containsKey(row.personId)) {
-        closedAt[row.personId] = await lastClosedAt(row.personId);
+      final family = CurrencyIds.familyOf(row.currencyId);
+      final key = '${row.personId}|${family.first}';
+      if (!closedAt.containsKey(key)) {
+        closedAt[key] = await lastClosedAt(row.personId, currencyIds: family);
       }
-      if (_toEntry(row).isSettledBy(closedAt[row.personId])) continue;
+      if (_toEntry(row).isSettledBy(closedAt[key])) continue;
       deletable.add(row.id);
     }
     if (deletable.isEmpty) return null;
@@ -1176,10 +1261,39 @@ class LedgerRepository {
     return !await isActivated();
   }
 
-  /// Whether a key is stored that does not activate this device.
+  /// The Google address connected for Drive, or null. See
+  /// [SettingKeys.driveEmail].
+  Future<String?> driveEmail() async {
+    final value = await _setting(SettingKeys.driveEmail);
+    return (value == null || value.isEmpty) ? null : value;
+  }
+
+  Future<void> setDriveEmail(String? email) =>
+      _putSetting(SettingKeys.driveEmail, email ?? '');
+
+  /// A subscription number this ledger replaced, still to be reported once.
+  /// See [SettingKeys.replacedLicenceId].
+  Future<String?> replacedLicenceId() async {
+    final value = await _setting(SettingKeys.replacedLicenceId);
+    return (value == null || value.isEmpty) ? null : value;
+  }
+
+  Future<void> setReplacedLicenceId(String? id) =>
+      _putSetting(SettingKeys.replacedLicenceId, id ?? '');
+
+  /// When this copy last reported itself to the panel. See `InstallPing`.
+  Future<DateTime?> lastPingAt() async {
+    final raw = await _setting(SettingKeys.lastPingAt);
+    return raw == null ? null : DateTime.tryParse(raw);
+  }
+
+  Future<void> setLastPingAt(DateTime when) =>
+      _putSetting(SettingKeys.lastPingAt, when.toIso8601String());
+
+  /// Whether a key is stored that does not match this ledger.
   ///
-  /// Almost always the same story: a new phone, a restored backup, and a key
-  /// that belonged to the old handset.
+  /// Means somebody pasted a key issued for a different subscription — not the
+  /// new-phone case, which now works on its own.
   Future<bool> hasMismatchedKey() async {
     final key = await _setting(SettingKeys.licenceKey);
     if (key == null || key.isEmpty) return false;

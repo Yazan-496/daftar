@@ -137,11 +137,18 @@ class _PersonScreenState extends ConsumerState<PersonScreen> {
 
     final allEntries = entries.valueOrNull ?? const <Entry>[];
 
-    // Where the account was last ruled off, and whether that line still stands.
-    // A movement recorded after it reopens the account and leaves the line
-    // exactly where it was: everything behind it stays settled, everything
-    // after it is ordinary bookkeeping. See [Entry.isSettledBy].
-    final closings = allEntries.where((e) => e.isClosing);
+    // Only this page's currencies, everywhere on the screen.
+    final ids = widget.tab.currencyIds;
+    final visibleEntries = allEntries
+        .where((e) => ids.contains(e.currencyId))
+        .toList();
+
+    // Where *this page* was last ruled off, and whether that line still stands.
+    // Read from the visible rows alone: closing the dollar side of an account
+    // says nothing about its lira, and a closure drawn on the other page must
+    // not freeze anything here. A movement recorded after the line reopens this
+    // half and leaves the line where it was. See [Entry.isSettledBy].
+    final closings = visibleEntries.where((e) => e.isClosing);
     final closedAt = closings.isEmpty
         ? null
         : closings
@@ -149,13 +156,9 @@ class _PersonScreenState extends ConsumerState<PersonScreen> {
               .reduce((a, b) => a.isAfter(b) ? a : b);
     final isClosed =
         closedAt != null &&
-        !allEntries.any((e) => !e.isClosing && e.createdAt.isAfter(closedAt));
-
-    // Only this page's currencies, everywhere on the screen.
-    final ids = widget.tab.currencyIds;
-    final visibleEntries = allEntries
-        .where((e) => ids.contains(e.currencyId))
-        .toList();
+        !visibleEntries.any(
+          (e) => !e.isClosing && e.createdAt.isAfter(closedAt),
+        );
 
     final byId = {for (final c in currencies) c.id: c};
     // The lira page can be read in either denomination; the toggle in the app
@@ -768,14 +771,16 @@ class _PersonScreenState extends ConsumerState<PersonScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('إغلاق الحساب'),
-        // Says outright that there is no way back. A confirmation that only
-        // describes what will happen, on an action that cannot be undone, is
-        // the wrong half of the sentence.
+        title: Text('إغلاق حساب ${widget.tab.label}'),
+        // Says which half is being settled and which is not. Closing used to
+        // take the whole account, and a confirmation that says "كل عملة" on a
+        // page showing one of them is how that went unnoticed.
         content: Text(
-          'سيُضاف سجل تسوية يجعل رصيد ${summary.person.name} صفراً في كل '
-          'عملة. لا يُحذف أي سجل، لكن الإغلاق نهائي: لا يمكن التراجع عنه، '
-          'ولا نقل أي سجل من الحساب بعده.',
+          'سيُضاف سجل تسوية يجعل رصيد ${summary.person.name} '
+          'بـ${widget.tab.label} صفراً. حساب ${widget.tab.other.label} '
+          'لا يتغيّر.\n\n'
+          'لا يُحذف أي سجل، ولا تُعدَّل السجلات السابقة بعد الإغلاق. '
+          'إضافة سجل جديد تعيد فتح هذا الحساب.',
         ),
         actions: [
           TextButton(
@@ -791,7 +796,9 @@ class _PersonScreenState extends ConsumerState<PersonScreen> {
     );
     if (!(confirmed ?? false) || !mounted) return;
 
-    await ref.read(ledgerRepositoryProvider).closeAccount(widget.personId);
+    await ref
+        .read(ledgerRepositoryProvider)
+        .closeAccount(widget.personId, currencyIds: widget.tab.currencyIds);
     _refresh();
 
     if (!mounted) return;

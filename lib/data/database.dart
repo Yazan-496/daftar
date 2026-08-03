@@ -231,6 +231,27 @@ class SettingKeys {
   /// charges the customer for the protection every time he replaces his phone.
   static const licenceAccountId = 'licence_account_id';
 
+  /// The Google address the user connected for Drive backups, if any.
+  ///
+  /// Remembered so the panel can tell that two rows are the same person. Read
+  /// from what the user themselves chose in the account picker; the app asks
+  /// Google for nothing else about them.
+  static const driveEmail = 'drive_email';
+
+  /// A subscription number this ledger used to have, waiting to be reported.
+  ///
+  /// Set by a restore that brings an older number back: the fresh install had
+  /// generated one of its own and already told the panel about it, and that row
+  /// is now a ghost that will never update again. Reporting the old number once
+  /// lets the panel drop it. Cleared as soon as that report gets through.
+  static const replacedLicenceId = 'licence_replaced_id';
+
+  /// When this copy last reported itself to the panel, ISO-8601.
+  ///
+  /// Stamped on every attempt, successful or not, so a phone that cannot reach
+  /// the Worker tries once a day rather than on every launch.
+  static const lastPingAt = 'install_pinged_at';
+
   /// The activation key, as pasted by the user.
   ///
   /// Stored rather than a "this copy is paid for" flag, so it can be verified

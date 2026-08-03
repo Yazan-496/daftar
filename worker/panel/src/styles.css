@@ -1,0 +1,697 @@
+/* The panel's visual system.
+ *
+ * Borrowed from the app rather than invented: the same green ink, the same
+ * Quicksand figures, the same ledger mark. Someone who uses both should not
+ * have to be told they are the same product.
+ *
+ * Quicksand carries no Arabic glyphs at all -- exactly as in the app, where it
+ * sets the figures and Arabic falls through to a Naskh face. The unicode-range
+ * below makes that explicit rather than accidental.
+ */
+
+@font-face {
+  font-family: 'Quicksand';
+  src: url('/quicksand.ttf') format('truetype-variations');
+  font-weight: 300 700;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F, U+2070-209F, U+20A0-20BF, U+2190-21FF, U+2200-22FF;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Ink. The app's accent, and the only saturated green on the page. */
+  --ink: #0e7a52;
+  --ink-soft: rgba(14, 122, 82, 0.1);
+  --ink-line: rgba(14, 122, 82, 0.28);
+  --ink-fade: rgba(14, 122, 82, 0.42);
+  --on-ink: #ffffff;
+
+  /* Grounds, biased green so the neutral reads as picked, not inherited. */
+  --ground: #f6f8f5;
+  --surface: #ffffff;
+  --surface-2: #f1f4f0;
+  --rule: #dee4dd;
+
+  --text: #14201b;
+  --text-dim: #5d6b64;
+
+  /* Semantic, deliberately not the accent. The red is the one already in the
+   * launcher icon, so "wrong" on this page is the same red as the flag on the
+   * phone. */
+  --good: #0e7a52;
+  --warn: #b7791f;
+  --critical: #ce1126;
+  --critical-soft: rgba(206, 17, 38, 0.09);
+
+  --r-sm: 10px;
+  --r: 16px;
+  --r-lg: 22px;
+
+  --shadow: 0 1px 2px rgba(20, 32, 27, 0.05), 0 8px 24px -16px rgba(20, 32, 27, 0.22);
+
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --fast: 140ms;
+  --mid: 240ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #00e5a0;
+    --ink-soft: rgba(0, 229, 160, 0.1);
+    --ink-line: rgba(0, 229, 160, 0.26);
+    --ink-fade: rgba(0, 229, 160, 0.34);
+    --on-ink: #04140f;
+
+    --ground: #0b1310;
+    --surface: #131b18;
+    --surface-2: #182220;
+    --rule: #22302a;
+
+    --text: #e6ebe8;
+    --text-dim: #94a49c;
+
+    --good: #7cf3ce;
+    --warn: #f0b429;
+    --critical: #ff8a80;
+    --critical-soft: rgba(255, 138, 128, 0.1);
+
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px -18px rgba(0, 0, 0, 0.8);
+  }
+}
+
+/* The toggle wins over the OS in both directions, so the tokens are redefined
+ * rather than components restyled. */
+:root[data-theme='light'] {
+  --ink: #0e7a52;
+  --ink-soft: rgba(14, 122, 82, 0.1);
+  --ink-line: rgba(14, 122, 82, 0.28);
+  --ink-fade: rgba(14, 122, 82, 0.42);
+  --on-ink: #ffffff;
+  --ground: #f6f8f5;
+  --surface: #ffffff;
+  --surface-2: #f1f4f0;
+  --rule: #dee4dd;
+  --text: #14201b;
+  --text-dim: #5d6b64;
+  --good: #0e7a52;
+  --warn: #b7791f;
+  --critical: #ce1126;
+  --critical-soft: rgba(206, 17, 38, 0.09);
+  --shadow: 0 1px 2px rgba(20, 32, 27, 0.05), 0 8px 24px -16px rgba(20, 32, 27, 0.22);
+}
+
+:root[data-theme='dark'] {
+  --ink: #00e5a0;
+  --ink-soft: rgba(0, 229, 160, 0.1);
+  --ink-line: rgba(0, 229, 160, 0.26);
+  --ink-fade: rgba(0, 229, 160, 0.34);
+  --on-ink: #04140f;
+  --ground: #0b1310;
+  --surface: #131b18;
+  --surface-2: #182220;
+  --rule: #22302a;
+  --text: #e6ebe8;
+  --text-dim: #94a49c;
+  --good: #7cf3ce;
+  --warn: #f0b429;
+  --critical: #ff8a80;
+  --critical-soft: rgba(255, 138, 128, 0.1);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px -18px rgba(0, 0, 0, 0.8);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font: 15px/1.65 'Quicksand', system-ui, 'Segoe UI', Tahoma, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Figures line up in columns all over this panel. */
+.stat-value, td, th, .mono, input, .bars, .pill { font-variant-numeric: tabular-nums; }
+
+a { color: var(--ink); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ------------------------------------------------------------------ layout */
+
+.shell { max-width: 1340px; margin: 0 auto; padding: 0 22px 88px; }
+
+/* Above the sidebar breakpoint there is space to spare, and the panel was
+ * spending it on margins instead of on legibility. */
+@media (min-width: 1100px) {
+  body { font-size: 15.5px; }
+  .card { padding: 22px 24px; }
+  table { font-size: 13.5px; }
+  .page-head h2 { font-size: 23px; }
+  .stat-value { font-size: 32px; }
+}
+
+.layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; }
+/* Grid children default to min-width:auto, so a wide table or the scrolling
+ * nav strip stretched its own track and took the whole page sideways with it.
+ * This is what keeps `overflow-x: auto` on the inner containers meaningful. */
+.layout > * { min-width: 0; }
+@media (max-width: 940px) { .layout { grid-template-columns: 1fr; gap: 16px; } }
+
+/* --------------------------------------------------------------- sidebar */
+
+.side { position: sticky; top: 20px; align-self: start; padding-top: 22px; }
+@media (max-width: 940px) { .side { position: static; padding-top: 16px; } }
+
+.side .brand { display: flex; align-items: center; gap: 11px; margin-bottom: 22px; }
+.side .brand h1 { font-size: 16px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+.side .brand p { font-size: 11.5px; color: var(--text-dim); margin: 0; }
+
+.side nav { display: flex; flex-direction: column; gap: 2px; }
+@media (max-width: 940px) {
+  .side nav { flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 4px; }
+  .side nav button { white-space: nowrap; }
+}
+
+.side nav button {
+  position: relative;
+  display: block;
+  width: 100%;
+  text-align: start;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  padding: 10px 12px;
+  color: var(--text-dim);
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--fast) var(--ease), color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease);
+}
+.side nav button .label { display: block; font-size: 14px; font-weight: 600; color: var(--text); }
+.side nav button:hover { background: var(--surface-2); }
+.side nav button.on { background: var(--surface); border-color: var(--rule); box-shadow: var(--shadow); }
+.side nav button.on .label { color: var(--ink); }
+/* A rail on the inline start, so the selected entry is findable without
+ * relying on the fill alone. */
+.side nav button.on::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--ink);
+}
+@media (max-width: 940px) { .side nav button.on::before { display: none; } }
+
+.side .foot { display: flex; gap: 8px; align-items: center; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--rule); }
+@media (max-width: 940px) { .side .foot { margin-top: 14px; } }
+
+/* ------------------------------------------------------------ page header */
+
+.page-head { padding: 22px 0 18px; }
+.page-head h2 { font-size: 21px; font-weight: 700; margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
+.page-head p { font-size: 13px; color: var(--text-dim); margin: 4px 0 0; max-width: 70ch; }
+
+/* ------------------------------------------------------------------- cards */
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--r);
+  padding: 20px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow);
+}
+.card h2 {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 0 0 4px;
+  letter-spacing: 0.01em;
+}
+.card h3 { font-size: 13.5px; font-weight: 700; margin: 22px 0 6px; }
+.card > .note:first-of-type { margin-top: 2px; }
+
+/* A short stagger on arrival: the page assembles rather than snapping in. */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+/* One short fade for the whole page rather than a stagger per card. The
+ * stagger looked considered on first load and like lag on the fiftieth
+ * navigation of the day. */
+.enter { animation: rise 180ms var(--ease); }
+
+/* ------------------------------------------------------------------ fields */
+
+label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin: 14px 0 5px;
+}
+
+input, textarea, select {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-sm);
+  background: var(--ground);
+  color: var(--text);
+  font: 14px/1.5 inherit;
+  transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease),
+    background var(--fast) var(--ease);
+}
+input:hover, textarea:hover, select:hover { border-color: var(--ink-line); }
+input:focus, textarea:focus, select:focus {
+  outline: none;
+  background: var(--surface);
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--ink-soft);
+}
+input.mono, textarea.mono {
+  font-family: 'Quicksand', ui-monospace, Consolas, monospace;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  direction: ltr;
+  text-align: left;
+}
+textarea { min-height: 76px; resize: vertical; word-break: break-all; }
+textarea[rows='2'] { min-height: 0; }
+
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; }
+.grid.three { grid-template-columns: 1fr 1fr 1fr; }
+@media (max-width: 720px) { .grid, .grid.three { grid-template-columns: 1fr; } }
+
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
+
+/* ----------------------------------------------------------------- buttons */
+
+button {
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--ink);
+  color: var(--on-ink);
+  font: 600 13.5px/1 inherit;
+  cursor: pointer;
+  transition: transform var(--fast) var(--ease), filter var(--fast) var(--ease),
+    background var(--fast) var(--ease), border-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+button:hover { filter: brightness(1.06); }
+button:active { transform: translateY(1px); }
+button.ghost { background: transparent; color: var(--text); border-color: var(--rule); }
+button.ghost:hover { border-color: var(--ink-line); background: var(--ink-soft); filter: none; }
+button.small { padding: 6px 12px; font-size: 12px; }
+button.danger { background: transparent; color: var(--critical); border-color: var(--rule); }
+button.danger:hover { background: var(--critical-soft); border-color: var(--critical); filter: none; }
+button:disabled { opacity: 0.4; cursor: not-allowed; transform: none; filter: none; }
+
+.icon-button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: transparent;
+  border: 1px solid var(--rule);
+  color: var(--text-dim);
+}
+.icon-button:hover { color: var(--text); border-color: var(--ink-line); background: var(--ink-soft); filter: none; }
+
+/* ------------------------------------------------------------------- notes */
+
+.note { font-size: 12.5px; line-height: 1.6; color: var(--text-dim); margin: 8px 0 0; max-width: 68ch; }
+.note code, .docs code {
+  font-family: 'Quicksand', ui-monospace, Consolas, monospace;
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 0 5px;
+  font-size: 12px;
+}
+.bad { color: var(--critical); }
+.good { color: var(--good); }
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 14px;
+  animation: rise var(--fast) var(--ease);
+}
+.status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.empty { color: var(--text-dim); font-size: 13px; padding: 14px 0; }
+
+/* ------------------------------------------------------------------ tables */
+
+.scroll { overflow-x: auto; margin-top: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th {
+  text-align: right;
+  padding: 0 8px 9px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+td {
+  text-align: right;
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: middle;
+}
+/* Tint, never move: a row that shifts under the cursor makes a table of
+ * figures feel unstable. */
+tbody tr { transition: background var(--fast) var(--ease); }
+tbody tr:hover { background: var(--surface-2); }
+tbody tr:last-child td { border-bottom: 0; }
+td.mono {
+  font-family: 'Quicksand', ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  direction: ltr;
+  text-align: left;
+  color: var(--text-dim);
+}
+
+/* One line, cut with an ellipsis rather than wrapped or scrolled. A column of
+ * wrapped UUIDs is what was forcing the table sideways, and nobody reads one --
+ * they copy it. */
+td.trunc {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 1100px) { td.trunc { max-width: 26ch; } }
+@media (max-width: 700px) {
+  td.trunc { max-width: none; white-space: normal; overflow: visible; word-break: break-all; }
+}
+td.actions { white-space: nowrap; text-align: left; }
+td input, td select { padding: 7px 9px; font-size: 13px; }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--ink-line);
+  color: var(--ink);
+  background: var(--ink-soft);
+  white-space: nowrap;
+}
+.pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.revoked { color: var(--critical); border-color: var(--critical); background: var(--critical-soft); }
+
+/* --------------------------------------------------------------- dashboard */
+
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 14px; }
+@media (max-width: 760px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+
+.stat {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--r);
+  padding: 18px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+/* A hairline of the stat's own colour along the inline start -- state carried
+ * in form as well as in the number. */
+.stat::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--ink);
+  opacity: 0.85;
+}
+.stat.is-critical::before { background: var(--critical); }
+.stat.is-quiet::before { background: var(--rule); }
+.stat-value { font-size: 30px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
+.stat-key { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+
+.chart { margin-top: 18px; }
+/* stretch, not flex-end: each column has to be given the full height before its
+ * track can fill what the count and label leave over. With flex-end the columns
+ * shrank to their text and every bar drew as a hairline. */
+.bars { display: flex; align-items: stretch; gap: 7px; height: 168px; }
+.bars .bar { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.bars .track { flex: 1; display: flex; align-items: flex-end; }
+.bars .fill {
+  width: 100%;
+  /* Fades upward, but never to nothing: at 10% tint the base of every bar
+   * dissolved into a white card and the columns looked unmoored. */
+  background: linear-gradient(to top, var(--ink-fade), var(--ink));
+  border-radius: 7px 7px 3px 3px;
+  min-height: 4px;
+  transform-origin: bottom;
+  animation: grow 520ms var(--ease) backwards;
+}
+/* The most recent month is the one being asked about. */
+.bars .bar:last-child .fill { box-shadow: 0 0 0 1px var(--ink-line); }
+@keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.bars .label { font-size: 10px; color: var(--text-dim); text-align: center; white-space: nowrap; }
+.bars .count { font-size: 11px; font-weight: 700; text-align: center; }
+
+/* ------------------------------------------------------------- brand mark */
+
+.mark { flex: none; display: block; border-radius: 50%; color: var(--text-dim); }
+
+/* ---------------------------------------------------------------- skeleton */
+
+@keyframes shimmer { to { background-position-x: -200%; } }
+.skeleton {
+  border-radius: var(--r-sm);
+  background: linear-gradient(90deg, var(--surface-2) 40%, var(--ground) 50%, var(--surface-2) 60%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+/* ------------------------------------------------------------------- docs */
+
+.docs pre {
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-sm);
+  padding: 14px;
+  overflow-x: auto;
+  font: 12.5px/1.7 'Quicksand', ui-monospace, Consolas, monospace;
+  direction: ltr;
+  text-align: left;
+}
+.docs p { max-width: 68ch; }
+.docs ul { margin: 8px 0; padding-inline-start: 20px; max-width: 68ch; }
+.docs li { margin: 6px 0; }
+.docs .row a {
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 5px 11px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  transition: border-color var(--fast) var(--ease), background var(--fast) var(--ease);
+}
+.docs .row a:hover { border-color: var(--ink-line); background: var(--ink-soft); }
+
+/* ------------------------------------------------------------------ login */
+
+.login { max-width: 390px; margin: 12vh auto; padding: 0 18px; animation: rise 320ms var(--ease); }
+.login .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+
+/* ------------------------------------------------------------------ motion */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ---------------------------------------------------------------- usage bar */
+
+/* A count of entries means nothing without the allowance beside it, and the
+ * share of it means nothing without the count. Both, and a bar so the ones
+ * worth acting on are findable without reading a column of numbers. */
+.usage { display: flex; flex-direction: column; gap: 5px; min-width: 96px; }
+.usage-track {
+  display: block;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  overflow: hidden;
+}
+.usage-fill { display: block; height: 100%; border-radius: 999px; transition: width var(--mid) var(--ease); }
+
+.pill.quiet { color: var(--text-dim); border-color: var(--rule); background: transparent; }
+
+/* -------------------------------------------------------- command preview */
+
+pre.command {
+  background: var(--surface-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-sm);
+  padding: 13px 14px;
+  margin: 0;
+  overflow-x: auto;
+  font: 12.5px/1.75 'Quicksand', ui-monospace, Consolas, monospace;
+  direction: ltr;
+  text-align: left;
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------- filters */
+
+/* Wraps rather than scrolls: a filter you cannot see is one you forget is on,
+ * and a stale filter is the reason a list "loses" rows. */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  align-items: end;
+}
+.filters > * { flex: 1 1 150px; min-width: 130px; }
+
+/* A second line under a cell — the thing about the value that needs saying. */
+.hint { font-size: 10.5px; color: var(--text-dim); margin-top: 2px; }
+.hint.warn { color: var(--warn); }
+
+button.stat {
+  display: block;
+  width: 100%;
+  text-align: start;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: transform var(--fast) var(--ease), border-color var(--fast) var(--ease);
+}
+button.stat:hover { transform: translateY(-2px); border-color: var(--ink-line); filter: none; }
+
+/* =====================================================================
+ * Mobile
+ *
+ * The panel is opened on a phone as often as not — a customer messages,
+ * and the key is issued from wherever you happen to be standing. Below
+ * 700px every table becomes a stack of records and the sidebar becomes a
+ * strip, because a table at 375px is either an unreadable smear or a
+ * sideways scroll nobody finds.
+ * ===================================================================== */
+
+@media (max-width: 700px) {
+  body { font-size: 14.5px; }
+  .shell { padding: 0 12px 60px; }
+  .card { padding: 15px; border-radius: 14px; }
+  .page-head { padding: 16px 0 14px; }
+  .page-head h2 { font-size: 18px; }
+  .page-head p { font-size: 12.5px; }
+
+  /* Records, not rows. Each cell carries its own column name. */
+  table.data,
+  table.data tbody,
+  table.data tr,
+  table.data td { display: block; width: 100%; }
+  table.data thead { display: none; }
+
+  table.data tr {
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    padding: 4px 12px;
+    margin-bottom: 10px;
+    background: var(--surface);
+  }
+  table.data tr:hover { background: var(--surface); }
+
+  table.data td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--rule);
+    text-align: start;
+  }
+  table.data td:last-child { border-bottom: 0; }
+  table.data td::before {
+    content: attr(data-label);
+    flex: none;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  /* A cell with nothing to label — the actions — spans the record instead. */
+  table.data td.actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+    padding-top: 10px;
+  }
+  table.data td.actions::before { display: none; }
+  table.data td.mono { direction: ltr; }
+
+  /* Inputs inside a record get the room the label was taking. */
+  table.data td input,
+  table.data td select { max-width: 60%; }
+
+  .filters > * { flex: 1 1 100%; }
+  .stats { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .stat { padding: 14px; }
+  .stat-value { font-size: 24px; }
+  .bars { height: 132px; }
+}
+
+/* The nav strip scrolls on a phone, but its scrollbar is furniture nobody
+ * needs — the overflowing pills are their own affordance. */
+.side nav::-webkit-scrollbar { display: none; }
+.side nav { scrollbar-width: none; -ms-overflow-style: none; }
+
+@media (max-width: 940px) {
+  /* Sits above the page it navigates, on the ground rather than in a card, so
+   * the first thing under the title is the work and not another bar. */
+  .side { padding-top: 12px; }
+  .side .brand { margin-bottom: 14px; }
+  .side nav { margin: 0 -12px; padding: 0 12px 2px; }
+  .side nav button { border: 1px solid var(--rule); background: var(--surface); }
+  .side nav button.on { background: var(--ink); border-color: var(--ink); }
+  .side nav button.on .label { color: var(--on-ink); }
+  .side .foot { justify-content: flex-end; border-top: 0; padding-top: 0; margin-top: 12px; }
+}
+
+/* A pair of figures is one value, not two words: in RTL "94 / 100" was being
+ * laid out as "100 / 94", which reads as the opposite of what it means. */
+.usage > span:first-child { direction: ltr; text-align: start; }
